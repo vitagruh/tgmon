@@ -82,7 +82,7 @@ journald и `/var/log/auth.log`) и три read-only команды через s
 ### 1. Bot-хост
 
 ```bash
-sudo git clone <этот-репозиторий> /root/tgmon && cd /root/tgmon
+sudo git clone https://github.com/vitagruh/tgmon /root/tgmon && cd /root/tgmon
 sudo bash deploy/install.sh
 ```
 

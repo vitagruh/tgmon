@@ -5,5 +5,7 @@
 #   install -m 0440 tgmon.sudoers /etc/sudoers.d/tgmon
 #   visudo -cf /etc/sudoers.d/tgmon
 #
-# Проверка соответствия §6 ТЗ:
-tgmon ALL=(root) NOPASSWD: /usr/sbin/ausearch *, /usr/bin/sudoreplay -l *, /usr/bin/journalctl *
+# Отдельная запись `sudoreplay -l` без аргументов обязательна: шаблон
+# `-l *` не совпадает с вызовом без аргументов, а бот вызывает именно
+# `sudo -n sudoreplay -l` (без пользователя).
+tgmon ALL=(root) NOPASSWD: /usr/sbin/ausearch *, /usr/bin/sudoreplay -l, /usr/bin/sudoreplay -l *, /usr/bin/journalctl *

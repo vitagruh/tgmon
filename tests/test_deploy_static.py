@@ -38,7 +38,7 @@ ENV_EXAMPLE = ROOT / ".env.example"
 
 SUDOERS_RULE = (
     "tgmon ALL=(root) NOPASSWD: /usr/sbin/ausearch *, "
-    "/usr/bin/sudoreplay -l *, /usr/bin/journalctl *"
+    "/usr/bin/sudoreplay -l, /usr/bin/sudoreplay -l *, /usr/bin/journalctl *"
 )
 
 TOKEN_RE = re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b")

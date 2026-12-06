@@ -240,14 +240,21 @@ class AuditMonitor:
 
     # --- чекпойнты -----------------------------------------------------------
 
-    def _since_keyword(self, since: float) -> str:
-        """`-ts` без абсолютной даты: today/yesterday/this-week по чекпойнту.
+    def _since_keyword(self, since: float, now: float) -> str:
+        """`-ts` без абсолютной даты: recent/today/yesterday/this-week.
+
+        Штатный поллинг идёт каждые POLL_INTERVAL секунд, поэтому чекпойнт
+        почти всегда свежий: `recent` (последние 10 минут) заметно дешевле
+        `today` на большом журнале auditd. Календарное окно нужно только
+        после простоя бота.
 
         Абсолютную метку не передаём: audit-userspace разбирает её через
         C-locale `%x` и отвергает несовпадающий остаток строки.
         """
-        now = datetime.now(self._settings.tz)
-        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        if since >= now - 300:
+            return "recent"
+        current = datetime.fromtimestamp(now, self._settings.tz)
+        today_start = current.replace(hour=0, minute=0, second=0, microsecond=0)
         if since >= today_start.timestamp():
             return "today"
         yesterday_start = today_start - timedelta(days=1)
@@ -306,7 +313,10 @@ class AuditMonitor:
         since = float(checkpoint["ts"])
         try:
             result = await self._runner.run(
-                "ausearch_key", ts=self._since_keyword(since), key=key
+                "ausearch_key",
+                ts=self._since_keyword(since, now),
+                key=key,
+                timeout=self._settings.audit_timeout,
             )
         except CommandTimeout:
             _LOG.warning("audit[%s]: ausearch не уложился в таймаут", key)
@@ -334,7 +344,9 @@ class AuditMonitor:
         since = float(checkpoint["ts"])
         try:
             result = await self._runner.run(
-                "ausearch_config", ts=self._since_keyword(since)
+                "ausearch_config",
+                ts=self._since_keyword(since, now),
+                timeout=self._settings.audit_timeout,
             )
         except CommandTimeout:
             _LOG.warning("audit[CONFIG_CHANGE]: таймаут ausearch")

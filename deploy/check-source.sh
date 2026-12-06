@@ -275,11 +275,11 @@ if [ "$FAILS" -gt 0 ]; then
     sleep 2
     if [ -n "$UNIT" ]; then
         seen="$(journalctl -u "$UNIT" --since '2 min ago' --no-pager 2>/dev/null \
-            | grep -cE "Failed (password|publickey|none) .*invalid user $probe_user" || true)"
+            | grep -cE "(Failed (password|publickey|none) .*invalid user $probe_user|Invalid user $probe_user )" || true)"
         if [ "${seen:-0}" -ge 1 ]; then
             ok "sshd записал $seen из $FAILS провалов в формате, который разбирает бот"
         else
-            warn "sshd не записал 'Failed ... invalid user': проверьте LogLevel и 127.0.0.1:$SSH_PORT"
+            warn "sshd не записал ни 'Invalid user', ни 'Failed ... invalid user': проверьте LogLevel INFO и 127.0.0.1:$SSH_PORT"
         fi
     fi
     printf '  [INFO] ожидание: один SSH-ПРОВАЛЫ при >= FAIL_THRESHOLD (5) попыток за 10 мин\n'

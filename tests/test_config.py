@@ -42,6 +42,7 @@ ALL_ENV = [
     "LOAD_SUSTAIN_MIN",
     "COMMAND_TIMEOUT",
     "CONNECT_TIMEOUT",
+    "AUDIT_TIMEOUT",
     "RETENTION_DAYS",
     "DAILY_REPORT_AT",
     "TZ",
@@ -91,6 +92,8 @@ def test_load_settings_with_defaults(tmp_path):
     assert settings.mon_ssh_unit == "auto"
     assert settings.ssh_ignore_users == frozenset({"tgmon"})
     assert settings.fail_window_seconds == 600
+    assert settings.command_timeout == 4.0
+    assert settings.audit_timeout == 30.0
     assert settings.is_allowed(111111111) and not settings.is_allowed(222)
 
 

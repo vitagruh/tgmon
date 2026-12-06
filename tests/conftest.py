@@ -53,6 +53,7 @@ BASE_SETTINGS: dict[str, object] = {
     "retention_days": 90,
     "command_timeout": 4.0,
     "connect_timeout": 5.0,
+    "audit_timeout": 30.0,
     "audit_keys": ("admin_keys", "sudoers", "sshd_config"),
 }
 
@@ -92,6 +93,7 @@ class FakeRunner:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, object]]] = []
+        self.timeouts: list[tuple[str, float | None]] = []
         self._queue: dict[str, list[object]] = {}
         self._default: dict[str, object] = {}
 
@@ -103,8 +105,11 @@ class FakeRunner:
         self._default[name] = result
         return self
 
-    async def run(self, name: str, **params: object) -> CommandResult:
+    async def run(
+        self, name: str, *, timeout: float | None = None, **params: object
+    ) -> CommandResult:
         self.calls.append((name, dict(params)))
+        self.timeouts.append((name, timeout))
         queue = self._queue.get(name)
         if queue:
             item = queue.pop(0)

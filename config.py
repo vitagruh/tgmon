@@ -61,6 +61,7 @@ class Settings:
     retention_days: int
     command_timeout: float
     connect_timeout: float
+    audit_timeout: float
     audit_keys: tuple[str, ...]
 
     # --- производные значения -------------------------------------------------
@@ -268,6 +269,7 @@ def load_settings(env_path: str | os.PathLike[str] | None = None) -> Settings:
     retention_days = collect(_get_int, "RETENTION_DAYS", 90, minimum=1, maximum=3650)
     command_timeout = collect(_get_float, "COMMAND_TIMEOUT", 4.0, minimum=1.0, maximum=120.0)
     connect_timeout = collect(_get_float, "CONNECT_TIMEOUT", 5.0, minimum=1.0, maximum=120.0)
+    audit_timeout = collect(_get_float, "AUDIT_TIMEOUT", 30.0, minimum=1.0, maximum=300.0)
     audit_keys = collect(_get_audit_keys, "AUDIT_KEYS")
 
     if disk_warn is not None and disk_crit is not None and disk_warn >= disk_crit:
@@ -286,7 +288,8 @@ def load_settings(env_path: str | os.PathLike[str] | None = None) -> Settings:
     assert ssh_fail_cycles is not None and log_silence_min is not None
     assert load_multiplier is not None and load_sustain_min is not None
     assert retention_days is not None and command_timeout is not None
-    assert connect_timeout is not None and audit_keys is not None
+    assert connect_timeout is not None and audit_timeout is not None
+    assert audit_keys is not None
 
     if not _UNIT_RE.match(ssh_unit):
         raise ConfigError(f"MON_SSH_UNIT: недопустимое имя юнита {ssh_unit!r}")
@@ -318,6 +321,7 @@ def load_settings(env_path: str | os.PathLike[str] | None = None) -> Settings:
         retention_days=retention_days,
         command_timeout=command_timeout,
         connect_timeout=connect_timeout,
+        audit_timeout=audit_timeout,
         audit_keys=audit_keys,
     )
 

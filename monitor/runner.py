@@ -14,6 +14,7 @@ import asyncio
 import logging
 import re
 import shlex
+import time
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -304,10 +305,23 @@ class SSHRunner:
 
     # --- выполнение ----------------------------------------------------------
 
-    async def run(self, name: str, **params: object) -> CommandResult:
-        """Выполнить whitelisted-команду. Ошибки соединения — SSHUnavailable."""
+    async def run(
+        self,
+        name: str,
+        *,
+        timeout: float | None = None,
+        **params: object,
+    ) -> CommandResult:
+        """Выполнить whitelisted-команду. Ошибки соединения — SSHUnavailable.
+
+        `timeout` переопределяет COMMAND_TIMEOUT для отдельной команды (например,
+        `ausearch` по большому журналу auditd). При истечении таймаута удалённый
+        процесс убивается: иначе канал остаётся занятым, sshd упирается в
+        MaxSessions и перестаёт открывать новые сессии.
+        """
         argv = self.build_argv(name, **params)
-        _LOG.debug("ssh run: %s", shlex.join(argv))
+        limit = self._settings.command_timeout if timeout is None else timeout
+        _LOG.debug("ssh run: %s (лимит %.1f с)", shlex.join(argv), limit)
 
         last_exc: Exception | None = None
         for attempt in (1, 2):
@@ -315,14 +329,25 @@ class SSHRunner:
             conn = self._conn
             if conn is None:  # pragma: no cover - connect() гарантирует соединение
                 raise SSHUnavailable("соединение не установлено")
+            started = time.monotonic()
+            proc = None
             try:
-                proc = await conn.run(
-                    shlex.join(argv),
-                    check=False,
-                    timeout=self._settings.command_timeout,
+                proc = await conn.create_process(
+                    shlex.join(argv), stdin=asyncssh.DEVNULL
+                )
+                stdout, stderr = await asyncio.wait_for(
+                    proc.communicate(), timeout=limit
                 )
             except (asyncio.TimeoutError, TimeoutError) as exc:
-                raise CommandTimeout(f"команда {name} превысила таймаут") from exc
+                if proc is not None:
+                    try:
+                        proc.kill()
+                        await proc.wait()
+                    except (asyncssh.Error, OSError, ConnectionError):
+                        pass
+                raise CommandTimeout(
+                    f"команда {name} превысила таймаут {limit:g} с"
+                ) from exc
             except (asyncssh.Error, OSError, ConnectionError) as exc:
                 last_exc = exc
                 _LOG.warning(
@@ -333,10 +358,15 @@ class SSHRunner:
                 )
                 await self._drop_connection()
                 continue
+            elapsed = time.monotonic() - started
+            if elapsed > limit / 2:
+                _LOG.info(
+                    "ssh: %s заняла %.1f с (лимит %.1f с)", name, elapsed, limit
+                )
             rc = proc.exit_status if proc.exit_status is not None else -1
             return CommandResult(
                 rc=rc,
-                stdout=proc.stdout or "",
-                stderr=proc.stderr or "",
+                stdout=stdout or "",
+                stderr=stderr or "",
             )
         raise SSHUnavailable(f"команда {name}: сервер недоступен: {last_exc}")

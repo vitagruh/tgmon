@@ -27,6 +27,7 @@ ACCEPTED_KEY = (
 )
 FAILED_ADMIN = "Failed password for invalid user admin from 198.51.100.7 port 40122 ssh2"
 FAILED_ROOT = "Failed password for root from 198.51.100.9 port 2222 ssh2"
+INVALID_ADMIN = "Invalid user admin from 198.51.100.7 port 40122"
 
 MONTHS_EN = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -86,10 +87,27 @@ def test_parse_failed_publickey_no_port():
     assert event.port is None
 
 
+def test_parse_invalid_user_line():
+    event = parse_message(INVALID_ADMIN, 4.0)
+    assert event is not None
+    assert event.kind == "failed"
+    assert event.method == "invalid"
+    assert event.user == "admin"
+    assert event.ip == "198.51.100.7"
+    assert event.port == "40122"
+
+
+def test_parse_invalid_user_with_preauth_suffix():
+    event = parse_message(INVALID_ADMIN + " [preauth]", 4.0)
+    assert event is not None
+    assert event.port == "40122"
+
+
 @pytest.mark.parametrize(
     "line",
     [
         "Connection closed by 203.0.113.9 port 5555 [preauth]",
+        "Connection closed by invalid user admin 203.0.113.9 port 5555 [preauth]",
         "pam_unix(sshd:session): session opened for user vasyan",
         "",
     ],
@@ -281,6 +299,77 @@ def test_six_failures_in_one_window_one_alert(settings, storage, runner, notifie
 
     asyncio.run(monitor.poll())  # повторный опрос тех же записей
     assert len(notifier.alerts) == 1
+
+
+def test_invalid_user_and_failed_line_counted_once(
+    settings, storage, runner, notifier
+):
+    now = time.time()
+    base = (int(now) // 600) * 600 - 600
+    storage.set_checkpoint("sshd", str(base))
+    payload = "\n".join(
+        [
+            journal_json(base + 100, "Invalid user probe from 198.51.100.7 port 40122"),
+            journal_json(
+                base + 101,
+                "Failed password for invalid user probe"
+                " from 198.51.100.7 port 40122 ssh2",
+            ),
+        ]
+    )
+    runner.set("journal_unit", CommandResult(0, payload, ""))
+    monitor = make_monitor(runner, storage, notifier, settings)
+    import asyncio
+
+    asyncio.run(monitor.poll())
+    state = storage.get_state("sshd_failagg") or {}
+    counted = sum(len(entry["events"]) for entry in state.values())
+    assert counted == 1, f"учтено провалов: {counted}"
+
+
+def test_invalid_user_lines_trigger_ssh_failures_alert(
+    settings, storage, runner, notifier
+):
+    """publickey-only sshd не пишет `Failed ...`, только `Invalid user`."""
+    now = time.time()
+    base = (int(now) // 600) * 600 - 600
+    storage.set_checkpoint("sshd", str(base))
+    payload = "\n".join(
+        journal_json(
+            base + 100 + i,
+            f"Invalid user probe from 198.51.100.7 port {40100 + i}",
+        )
+        for i in range(6)
+    )
+    runner.set("journal_unit", CommandResult(0, payload, ""))
+    monitor = make_monitor(runner, storage, notifier, settings)
+    import asyncio
+
+    asyncio.run(monitor.poll())
+    assert notifier.kinds == ["SSH-ПРОВАЛЫ"], f"алерты: {notifier.kinds}"
+    count = int(re.search(r"(\d+) попыток", notifier.alerts[0][1]).group(1))
+    assert count == 6
+
+
+def test_authlog_invalid_user_is_counted(settings, storage, runner, notifier):
+    now = time.time()
+    storage.set_checkpoint("sshd", str(now - 3600))
+    runner.set(
+        "journal_unit",
+        CommandResult(1, "", "Unit ssh.service could not be found."),
+        CommandResult(1, "", "Unit sshd.service could not be found."),
+    )
+    runner.set(
+        "authlog",
+        CommandResult(0, authlog_line(INVALID_ADMIN), ""),
+    )
+    monitor = make_monitor(runner, storage, notifier, settings)
+    import asyncio
+
+    asyncio.run(monitor.poll())
+    state = storage.get_state("sshd_failagg") or {}
+    counted = sum(len(entry["events"]) for entry in state.values())
+    assert counted == 1
 
 
 def test_failures_below_threshold_no_alert(settings, storage, runner, notifier):

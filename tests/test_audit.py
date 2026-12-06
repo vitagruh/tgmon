@@ -265,7 +265,8 @@ def captured_ts(runner, name: str) -> list[object]:
 @pytest.mark.parametrize(
     "checkpoint, expected",
     [
-        (NOW, "today"),
+        (NOW, "recent"),
+        (NOW.timestamp() - 120, "recent"),
         (START_TODAY, "today"),
         (START_TODAY.timestamp() - 1, "yesterday"),
         (START_YESTERDAY, "yesterday"),
@@ -278,8 +279,10 @@ def test_poll_uses_relative_ausearch_ts(
 ):
     """Poll не передаёт абсолютную дату: только keyword (C-locale strptime %x).
 
-    checkpoint >= начало сегодня -> today; >= начало вчера -> yesterday;
-    старше -> this-week. Ни одно значение не содержит "/" и 4-значного года.
+    Свежий чекпойнт (<= 5 мин) -> recent: окно 10 мин дешевле today на большом
+    журнале. Иначе checkpoint >= начало сегодня -> today; >= начало вчера ->
+    yesterday; старше -> this-week. Ни одно значение не содержит "/" и
+    4-значного года.
     """
     from monitor.runner import CommandResult
 
@@ -302,6 +305,24 @@ def test_poll_uses_relative_ausearch_ts(
         text = str(value)
         assert "/" not in text, f"абсолютная дата в -ts: {text!r}"
         assert len([c for c in text if c.isdigit()]) < 4, f"4-значный год в -ts: {text!r}"
+
+
+def test_poll_uses_audit_timeout(settings, storage, runner, notifier, monkeypatch):
+    """ausearch получает AUDIT_TIMEOUT, а не общий COMMAND_TIMEOUT (4 с)."""
+    import asyncio
+
+    from monitor.runner import CommandResult
+
+    monkeypatch.setattr(audit.time, "time", lambda: NOW.timestamp())
+    set_audit_checkpoints(storage, settings, NOW.timestamp())
+    runner.always("ausearch_key", CommandResult(0, "", ""))
+    runner.always("ausearch_config", CommandResult(0, "", ""))
+    asyncio.run(make_monitor(runner, storage, notifier, settings).poll())
+    ausearch_timeouts = [
+        timeout for name, timeout in runner.timeouts if name.startswith("ausearch")
+    ]
+    assert ausearch_timeouts, "ausearch не вызывался"
+    assert set(ausearch_timeouts) == {settings.audit_timeout}
 
 
 def test_poll_first_run_keeps_previous_behavior(settings, storage, runner, notifier):

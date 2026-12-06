@@ -24,12 +24,35 @@ def run(coro):
     return asyncio.run(coro)
 
 
+class FakeProcess:
+    """Подмена asyncssh.SSHClientProcess."""
+
+    def __init__(self, rc: int | None = 0, out="", err="", hang=False):
+        self.exit_status = rc
+        self._out = out
+        self._err = err
+        self.hang = hang
+        self.killed = False
+
+    async def communicate(self, input=None):
+        if self.hang and not self.killed:
+            await asyncio.sleep(3600)
+        return self._out, self._err
+
+    def kill(self) -> None:
+        self.killed = True
+
+    async def wait(self):
+        return SimpleNamespace(exit_status=-9, stdout="", stderr="")
+
+
 class FakeConn:
     def __init__(self, proc=None, exc=None):
         self.proc = proc
         self.exc = exc
         self.closed = False
         self.argvs: list[str] = []
+        self.timeouts: list[float | None] = []
 
     def is_closed(self) -> bool:
         return self.closed
@@ -43,15 +66,15 @@ class FakeConn:
     async def wait_closed(self) -> None:
         return None
 
-    async def run(self, argv, check=False, timeout=None):
-        self.argvs.append(argv)
+    async def create_process(self, command, stdin=None):
+        self.argvs.append(command)
         if self.exc is not None:
             raise self.exc
         return self.proc
 
 
 def proc(rc=0, out="", err=""):
-    return SimpleNamespace(exit_status=rc, stdout=out, stderr=err)
+    return FakeProcess(rc, out, err)
 
 
 def patch_connect(monkeypatch, *connections):
@@ -274,17 +297,20 @@ def test_run_passes_single_shell_quoted_string(settings, monkeypatch):
 
 def test_run_rc_none_becomes_minus_one(settings, monkeypatch):
     runner = SSHRunner(settings)
-    patch_connect(monkeypatch, FakeConn(SimpleNamespace(exit_status=None, stdout="", stderr="")))
+    patch_connect(monkeypatch, FakeConn(FakeProcess(rc=None)))
 
     result = run(runner.run("hostname"))
     assert result.rc == -1
 
 
-def test_run_command_timeout(settings, monkeypatch):
+def test_run_command_timeout_kills_remote_process(settings, monkeypatch):
+    """Таймаут обязан убить процесс: иначе канал висит и sshd упирается в MaxSessions."""
     runner = SSHRunner(settings)
-    patch_connect(monkeypatch, FakeConn(exc=asyncio.TimeoutError()))
+    hang = FakeProcess(hang=True)
+    patch_connect(monkeypatch, FakeConn(hang))
     with pytest.raises(CommandTimeout):
-        run(runner.run("hostname"))
+        run(runner.run("hostname", timeout=0.05))
+    assert hang.killed is True
 
 
 def test_connect_failure_raises_ssh_unavailable(settings, monkeypatch):

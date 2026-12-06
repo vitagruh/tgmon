@@ -106,7 +106,11 @@ class BlindspotMonitor:
 
         if not problems:
             try:
-                probe = await self._runner.run("ausearch_config", ts="recent")
+                probe = await self._runner.run(
+                    "ausearch_config",
+                    ts="recent",
+                    timeout=self._settings.audit_timeout,
+                )
                 if probe.rc not in (0, 1):
                     problems.append(
                         f"ausearch возвращает ошибку (rc={probe.rc}: "

@@ -36,6 +36,11 @@ _FAILED_RE = re.compile(
     r"(?: port (?P<port>\d+))?",
     re.IGNORECASE,
 )
+_INVALID_RE = re.compile(
+    r"^Invalid user (?P<user>\S+) from (?P<ip>[0-9a-fA-F:.]+)"
+    r"(?: port (?P<port>\d+))?",
+    re.IGNORECASE,
+)
 _SYSLOG_RE = re.compile(
     r"^(?P<mon>[A-Z][a-z]{2})\s+(?P<day>\d{1,2})\s+(?P<hms>\d{2}:\d{2}:\d{2})\s+"
     r"(?P<rest>.*)$"
@@ -97,7 +102,48 @@ def parse_message(message: str, ts: float) -> SshEvent | None:
             ts=ts,
             message=text,
         )
+    invalid = _INVALID_RE.match(text)
+    if invalid:
+        # publickey-only sshd пишет только эту строку, без "Failed ...";
+        # при включённом пароле рядом придёт "Failed ... invalid user",
+        # дубль отбрасывается на уровне батча (см. _drop_invalid_duplicates).
+        return SshEvent(
+            kind="failed",
+            user=invalid.group("user"),
+            ip=invalid.group("ip"),
+            method="invalid",
+            port=invalid.group("port"),
+            keytype=None,
+            fingerprint=None,
+            ts=ts,
+            message=text,
+        )
     return None
+
+
+def _drop_invalid_duplicates(events: list[SshEvent]) -> list[SshEvent]:
+    """Убрать `Invalid user`, если та же попытка уже есть строкой `Failed ...`.
+
+    Обе строки OpenSSH пишет для одного подключения (ip, port, user),
+    поэтому `Failed ...` имеет приоритет. Без порта дедуп ненадёжен —
+    событие сохраняется.
+    """
+    failed_triples = {
+        (event.ip, event.port, event.user)
+        for event in events
+        if event.kind == "failed" and event.method != "invalid"
+    }
+    kept: list[SshEvent] = []
+    for event in events:
+        if (
+            event.kind == "failed"
+            and event.method == "invalid"
+            and event.port is not None
+            and (event.ip, event.port, event.user) in failed_triples
+        ):
+            continue
+        kept.append(event)
+    return kept
 
 
 def parse_journal_line(line: str) -> tuple[float, str] | None:
@@ -302,7 +348,7 @@ class SshdMonitor:
             ts, message = parsed
             if ts < since:
                 continue
-            if not message.startswith(("Accepted ", "Failed ")):
+            if not message.startswith(("Accepted ", "Failed ", "Invalid user ")):
                 continue
             entries.append((ts, message))
         return entries
@@ -334,9 +380,15 @@ class SshdMonitor:
             source = "journal"
 
         max_ts = checkpoint
+        parsed: list[SshEvent] = []
         for ts, message in sorted(entries, key=lambda item: item[0]):
             max_ts = max(max_ts, ts)
-            await self._handle(message, ts)
+            event = parse_message(message, ts)
+            if event is not None:
+                parsed.append(event)
+
+        for event in _drop_invalid_duplicates(parsed):
+            await self._handle(event)
 
         if entries:
             self._storage.set_checkpoint(_CHECKPOINT, str(max_ts + 0.000001))
@@ -345,10 +397,7 @@ class SshdMonitor:
         await self._flush_failed_aggregates()
         _LOG.debug("sshd: обработано %d записей из %s", len(entries), source)
 
-    async def _handle(self, message: str, ts: float) -> None:
-        event = parse_message(message, ts)
-        if event is None:
-            return
+    async def _handle(self, event: SshEvent) -> None:
         if event.kind == "accepted":
             await self._handle_accepted(event)
         else:

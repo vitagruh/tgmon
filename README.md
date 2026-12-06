@@ -60,7 +60,7 @@ deploy/
   check-source.sh    самопроверка наблюдаемого сервера + тестовые события
   server-bot.service systemd-юнит с изоляцией
   tgmon.sudoers      правила sudo для наблюдаемого сервера
-tests/               pytest: 294 теста
+tests/               pytest: 302 теста
 ```
 
 ## Требования
@@ -162,6 +162,7 @@ sudo bash deploy/check-source.sh --all    # всё перечисленное в
 | `LOG_SILENCE_MIN` | `15` | тишина journald, мин |
 | `LOAD_MULTIPLIER` / `LOAD_SUSTAIN_MIN` | `2.0` / `10` | порог load и выдержка |
 | `COMMAND_TIMEOUT` / `CONNECT_TIMEOUT` | `4` / `5` | таймауты SSH, с |
+| `AUDIT_TIMEOUT` | `30` | таймаут `ausearch` (журнал auditd читается дольше быстрых команд); при истечении процесс убивается |
 | `RETENTION_DAYS` | `90` | хранение отправленных событий |
 | `DAILY_REPORT_AT` | `09:00` | время суточного отчёта |
 | `TZ` | `UTC` (в примере `Europe/Moscow`) | зона сервера: алерты, отчёт, разбор `ausearch -i` |
@@ -185,6 +186,9 @@ sudo bash deploy/check-source.sh --all    # всё перечисленное в
   держите его key-only и с `from=` в `authorized_keys`. Неудачные попытки
   для этих пользователей по-прежнему алертятся; в счётчик «SSH-входов за сутки»
   и в алерты такие входы не попадают.
+- Провалы входа считаются и по `Failed password|publickey|none`, и по строке
+  `Invalid user … from … port …` — sshd с отключённым паролем пишет только её.
+  Для одной попытки эти две строки не задваивают счётчик.
 - Наблюдаемый сервер не изменяется: разрешены только `ausearch`,
   `sudoreplay -l`, `journalctl` (read-only).
 - systemd-юнит: `User=tgbot`, `NoNewPrivileges`, `ProtectSystem=strict`,
@@ -205,7 +209,7 @@ python -m pytest -q tests
 Покрыты парсеры journald/`auth.log`/`ausearch -i`/`sudoreplay -l`/`df`/`free`,
 whitelist argv и отказ на инъекции, дедупликация и чекпойнты, скользящее окно
 SSH-провалов, адресные ответы, обработка 429 и троттлинг, статические проверки
-`install.sh` и юнита. Текущий результат: **294 passed** (в том числе при
+`install.sh` и юнита. Текущий результат: **302 passed** (в том числе при
 `TZ=UTC`).
 
 ## Ограничения

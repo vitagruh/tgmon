@@ -57,9 +57,10 @@ monitor/
   runner.py          единственная точка SSH: фиксированный argv-whitelist
 deploy/
   install.sh         установка на bot-хост (идемпотентно)
+  check-source.sh    самопроверка наблюдаемого сервера + тестовые события
   server-bot.service systemd-юнит с изоляцией
   tgmon.sudoers      правила sudo для наблюдаемого сервера
-tests/               pytest: 291 тест
+tests/               pytest: 294 теста
 ```
 
 ## Требования
@@ -118,6 +119,24 @@ sudo install -m 0440 deploy/tgmon.sudoers /etc/sudoers.d/tgmon
 sudo visudo -cf /etc/sudoers.d/tgmon
 sudo auditctl -l        # правила admin_keys/sudoers/sshd_config должны быть загружены
 ```
+
+### Проверка источника
+
+На наблюдаемом сервере (root) есть самопроверка, повторяющая команды бота:
+
+```bash
+sudo bash deploy/check-source.sh          # только проверки, ничего не меняет
+sudo bash deploy/check-source.sh --emit   # + touch файлов под auditd
+sudo bash deploy/check-source.sh --fail 6 # + 6 неудачных SSH-попыток
+sudo bash deploy/check-source.sh --all    # всё перечисленное включая тестовый вход
+```
+
+Скрипт проверяет auditd и ключи правил, права `authorized_keys`, sudoers и
+реальные вызовы `sudo -n ausearch/sudoreplay/journalctl` от `tgmon`,
+доступность journald/`auth.log`/`last`/`who`, печатает таймзону и
+пользователей с sudo I/O logging. `--all` создаёт безопасные тестовые
+события, а временного пользователя и ключи удаляет за собой. Код возврата
+1 — есть `[FAIL]`.
 
 ## Конфигурация
 
@@ -186,7 +205,7 @@ python -m pytest -q tests
 Покрыты парсеры journald/`auth.log`/`ausearch -i`/`sudoreplay -l`/`df`/`free`,
 whitelist argv и отказ на инъекции, дедупликация и чекпойнты, скользящее окно
 SSH-провалов, адресные ответы, обработка 429 и троттлинг, статические проверки
-`install.sh` и юнита. Текущий результат: **291 passed** (в том числе при
+`install.sh` и юнита. Текущий результат: **294 passed** (в том числе при
 `TZ=UTC`).
 
 ## Ограничения

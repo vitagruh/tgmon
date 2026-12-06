@@ -30,6 +30,7 @@ APP_PY = [
 ]
 DEPLOY = ROOT / "deploy"
 INSTALL = DEPLOY / "install.sh"
+CHECK_SOURCE = DEPLOY / "check-source.sh"
 SERVICE = DEPLOY / "server-bot.service"
 SUDOERS = DEPLOY / "tgmon.sudoers"
 REQ = ROOT / "requirements.txt"
@@ -58,6 +59,27 @@ def test_install_sh_syntax():
         ["bash", "-n", str(INSTALL)], capture_output=True, text=True, timeout=30
     )
     assert completed.returncode == 0, completed.stderr
+
+
+def test_check_source_sh_syntax():
+    if shutil.which("bash") is None:
+        pytest.skip("bash недоступен в среде тестов")
+    completed = subprocess.run(
+        ["bash", "-n", str(CHECK_SOURCE)], capture_output=True, text=True, timeout=30
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_check_source_repeats_bot_commands():
+    text = read(CHECK_SOURCE)
+    for fragment in (
+        "sudo -n /usr/sbin/ausearch",
+        "sudo -n /usr/bin/sudoreplay -l",
+        "sudo -n /usr/bin/journalctl",
+        "authorized_keys",
+        "--all",
+    ):
+        assert fragment in text, fragment
 
 
 def test_python_sources_compile():
@@ -167,7 +189,10 @@ def test_install_mentions_known_hosts_verification():
 # --- секреты и запрещённые вызовы --------------------------------------------
 
 
-@pytest.mark.parametrize("relative", APP_PY + ["deploy/install.sh", ".env.example"])
+@pytest.mark.parametrize(
+    "relative",
+    APP_PY + ["deploy/install.sh", "deploy/check-source.sh", ".env.example"],
+)
 def test_no_telegram_token_in_repo(relative):
     text = read(ROOT / relative)
     assert TOKEN_RE.search(text) is None, f"похожий на токен секрет в {relative}"

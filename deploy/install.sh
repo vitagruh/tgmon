@@ -101,3 +101,4 @@ systemctl enable server-bot.service
 
 log "готово. Заполните ${ENV_FILE}, затем: systemctl start server-bot"
 log "sudoers для наблюдаемого сервера: ${SUDOERS_SRC} (ставится на нём, не здесь)"
+log "самопроверка источника: deploy/check-source.sh (запускать на наблюдаемом сервере, root)"

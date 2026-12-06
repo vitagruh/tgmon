@@ -355,6 +355,14 @@ class SshdMonitor:
             await self._handle_failed(event)
 
     async def _handle_accepted(self, event: SshEvent) -> None:
+        if event.user in self._settings.ssh_ignore_users:
+            # Служебный аккаунт бота подключается каждый полл — это шум, не событие.
+            _LOG.debug(
+                "sshd: вход %s с %s не алертится (SSH_IGNORE_USERS)",
+                event.user,
+                event.ip,
+            )
+            return
         key = f"ssh:accepted:{int(event.ts * 1_000_000)}:{_sha1(event.message)}"
         if self._storage.event_exists(key):
             return

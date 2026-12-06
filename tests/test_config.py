@@ -28,6 +28,7 @@ ALL_ENV = [
     "MON_SSH_KEY",
     "MON_SSH_KNOWN_HOSTS",
     "MON_SSH_UNIT",
+    "SSH_IGNORE_USERS",
     "POLL_INTERVAL",
     "RESOURCE_INTERVAL",
     "DISK_WARN",
@@ -88,6 +89,7 @@ def test_load_settings_with_defaults(tmp_path):
     assert settings.audit_keys == ("admin_keys", "sudoers", "sshd_config")
     assert settings.mon_ssh_known_hosts is None
     assert settings.mon_ssh_unit == "auto"
+    assert settings.ssh_ignore_users == frozenset({"tgmon"})
     assert settings.fail_window_seconds == 600
     assert settings.is_allowed(111111111) and not settings.is_allowed(222)
 
@@ -110,6 +112,20 @@ def test_known_hosts_empty_becomes_none(tmp_path):
 
 def test_ssh_unit_explicit(tmp_path):
     assert load(tmp_path, MON_SSH_UNIT="sshd").mon_ssh_unit == "sshd"
+
+
+def test_ignore_users_defaults_to_ssh_user(tmp_path):
+    assert load(tmp_path, MON_SSH_USER="monitor").ssh_ignore_users == frozenset({"monitor"})
+
+
+def test_ignore_users_parse_list(tmp_path):
+    settings = load(tmp_path, SSH_IGNORE_USERS="tgmon, backup;agent")
+    assert settings.ssh_ignore_users == frozenset({"tgmon", "backup", "agent"})
+
+
+def test_ignore_users_invalid_name(tmp_path):
+    with pytest.raises(ConfigError, match="SSH_IGNORE_USERS"):
+        load(tmp_path, SSH_IGNORE_USERS="tgmon, bad user!")
 
 
 # --- ошибки валидации --------------------------------------------------------

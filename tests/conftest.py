@@ -35,6 +35,7 @@ BASE_SETTINGS: dict[str, object] = {
     "mon_ssh_key": "/etc/server-bot/id_ed25519",
     "mon_ssh_known_hosts": "/etc/server-bot/known_hosts",
     "mon_ssh_unit": "auto",
+    "ssh_ignore_users": frozenset({"tgmon"}),
     "poll_interval": 20,
     "disk_warn": 80,
     "disk_crit": 90,

@@ -59,7 +59,7 @@ deploy/
   install.sh         установка на bot-хост (идемпотентно)
   server-bot.service systemd-юнит с изоляцией
   tgmon.sudoers      правила sudo для наблюдаемого сервера
-tests/               pytest: 286 тестов
+tests/               pytest: 291 тест
 ```
 
 ## Требования
@@ -133,6 +133,7 @@ sudo auditctl -l        # правила admin_keys/sudoers/sshd_config долж
 | `MON_SSH_KEY` | — | путь к приватному ключу |
 | `MON_SSH_KNOWN_HOSTS` | — | абсолютный путь к known_hosts |
 | `MON_SSH_UNIT` | `auto` | `auto` / `ssh` / `sshd` — юнит journald |
+| `SSH_IGNORE_USERS` | = `MON_SSH_USER` | чьи успешные SSH-входы не алертятся (через запятую); провалы алертятся всегда |
 | `POLL_INTERVAL` | `20` | период опроса журналов и sudo, с |
 | `RESOURCE_INTERVAL` | `300` | период опроса ресурсов, с |
 | `DISK_WARN` / `DISK_CRIT` | `80` / `90` | пороги заполнения, % |
@@ -159,6 +160,12 @@ sudo auditctl -l        # правила admin_keys/sudoers/sshd_config долж
   получает ответа, событие пишется в лог. Ответы команд адресуются в чат
   запроса; алерты рассылаются всем ID из allowlist.
 - Токен и путь к ключу маскируются в логах; `.env` в репозиторий не попадает.
+- `SSH_IGNORE_USERS` (по умолчанию `MON_SSH_USER`) скрывает успешные входы
+  служебного аккаунта бота — иначе каждый полл давал бы «SSH-ВХОД». Это
+  осознанный компромисс: вход под этим аккаунтом не уведомляется, поэтому
+  держите его key-only и с `from=` в `authorized_keys`. Неудачные попытки
+  для этих пользователей по-прежнему алертятся; в счётчик «SSH-входов за сутки»
+  и в алерты такие входы не попадают.
 - Наблюдаемый сервер не изменяется: разрешены только `ausearch`,
   `sudoreplay -l`, `journalctl` (read-only).
 - systemd-юнит: `User=tgbot`, `NoNewPrivileges`, `ProtectSystem=strict`,
@@ -179,7 +186,7 @@ python -m pytest -q tests
 Покрыты парсеры journald/`auth.log`/`ausearch -i`/`sudoreplay -l`/`df`/`free`,
 whitelist argv и отказ на инъекции, дедупликация и чекпойнты, скользящее окно
 SSH-провалов, адресные ответы, обработка 429 и троттлинг, статические проверки
-`install.sh` и юнита. Текущий результат: **286 passed** (в том числе при
+`install.sh` и юнита. Текущий результат: **291 passed** (в том числе при
 `TZ=UTC`).
 
 ## Ограничения

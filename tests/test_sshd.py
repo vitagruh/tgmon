@@ -182,6 +182,42 @@ def test_accepted_login_alert(settings, storage, runner, notifier, monkeypatch):
         assert fragment in text, f"нет {fragment!r} в {text!r}"
 
 
+def test_accepted_login_from_ignored_user_is_silent(
+    settings, storage, runner, notifier
+):
+    """Вход служебного аккаунта бота (tgmon) — шум, алерта и записи быть не должно."""
+    now = time.time()
+    entry_ts = now - 30
+    storage.set_checkpoint("sshd", str(now - 60))
+    message = "Accepted publickey for tgmon from 89.125.113.52 port 40022 ssh2"
+    runner.set("journal_unit", CommandResult(0, journal_json(entry_ts, message), ""))
+    monitor = make_monitor(runner, storage, notifier, settings)
+    import asyncio
+
+    asyncio.run(monitor.poll())
+
+    assert notifier.alerts == []
+    assert storage.count_events("sshd:accepted", 0) == 0
+
+
+def test_failed_login_for_ignored_user_still_aggregated(
+    settings, storage, runner, notifier
+):
+    """SSH_IGNORE_USERS скрывает только успешные входы; провалы алертятся всегда."""
+    now = time.time()
+    base = (int(now) // 600) * 600 - 600
+    storage.set_checkpoint("sshd", str(base))
+    message = "Failed publickey for tgmon from 203.0.113.9 port 2222 ssh2"
+    payload = "\n".join(journal_json(base + 100 + i, message) for i in range(6))
+    runner.set("journal_unit", CommandResult(0, payload, ""))
+    monitor = make_monitor(runner, storage, notifier, settings)
+    import asyncio
+
+    asyncio.run(monitor.poll())
+
+    assert notifier.kinds == ["SSH-ПРОВАЛЫ"]
+
+
 def test_accepted_dedupe_on_repeat(settings, storage, runner, notifier):
     now = time.time()
     storage.set_checkpoint("sshd", str(now - 60))

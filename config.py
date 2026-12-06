@@ -20,6 +20,7 @@ _LOG = logging.getLogger(__name__)
 
 _AUDIT_KEY_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _UNIT_RE = re.compile(r"^[A-Za-z0-9@._:-]{1,64}$")
+_USER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
 _VALID_SSH_UNITS = ("auto", "ssh", "sshd")
@@ -42,6 +43,7 @@ class Settings:
     mon_ssh_key: str
     mon_ssh_known_hosts: str | None
     mon_ssh_unit: str
+    ssh_ignore_users: frozenset[str]
     poll_interval: int
     disk_warn: int
     disk_crit: int
@@ -172,6 +174,24 @@ def _get_unit(env: Mapping[str, str], name: str) -> str:
     return raw
 
 
+def _get_users(
+    env: Mapping[str, str], name: str, default: str
+) -> frozenset[str]:
+    """Список пользователей через запятую (успешные входы игнорируются)."""
+    raw = _get(env, name, default)
+    users: set[str] = set()
+    for chunk in raw.replace(";", ",").split(","):
+        user = chunk.strip()
+        if not user:
+            continue
+        if not _USER_RE.match(user):
+            raise ConfigError(f"{name}: недопустимое имя пользователя {user!r}")
+        users.add(user)
+    if not users:
+        raise ConfigError(f"{name}: список пуст")
+    return frozenset(users)
+
+
 def _get_audit_keys(env: Mapping[str, str], name: str) -> tuple[str, ...]:
     raw = _get(env, name, "admin_keys,sudoers,sshd_config")
     keys: list[str] = []
@@ -230,6 +250,7 @@ def load_settings(env_path: str | os.PathLike[str] | None = None) -> Settings:
     ssh_key = collect(_get, "MON_SSH_KEY")
     known_hosts = env.get("MON_SSH_KNOWN_HOSTS", "").strip() or None
     ssh_unit = collect(_get_unit, "MON_SSH_UNIT")
+    ignore_users = collect(_get_users, "SSH_IGNORE_USERS", ssh_user or "tgmon")
     poll_interval = collect(_get_int, "POLL_INTERVAL", 20, minimum=15, maximum=3600)
     disk_warn = collect(_get_int, "DISK_WARN", 80, minimum=1, maximum=100)
     disk_crit = collect(_get_int, "DISK_CRIT", 90, minimum=1, maximum=100)
@@ -257,6 +278,7 @@ def load_settings(env_path: str | os.PathLike[str] | None = None) -> Settings:
 
     assert allowed is not None and mon_host is not None and ssh_port is not None
     assert ssh_user is not None and ssh_key is not None and ssh_unit is not None
+    assert ignore_users is not None
     assert poll_interval is not None and disk_warn is not None and disk_crit is not None
     assert mem_crit is not None and daily_at is not None and tz is not None
     assert db_path is not None and resource_interval is not None
@@ -278,6 +300,7 @@ def load_settings(env_path: str | os.PathLike[str] | None = None) -> Settings:
         mon_ssh_key=ssh_key,
         mon_ssh_known_hosts=known_hosts,
         mon_ssh_unit=ssh_unit,
+        ssh_ignore_users=ignore_users,
         poll_interval=poll_interval,
         disk_warn=disk_warn,
         disk_crit=disk_crit,

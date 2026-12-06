@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import shlex
 from types import SimpleNamespace
 
 import pytest
@@ -28,7 +29,7 @@ class FakeConn:
         self.proc = proc
         self.exc = exc
         self.closed = False
-        self.argvs: list[list[str]] = []
+        self.argvs: list[str] = []
 
     def is_closed(self) -> bool:
         return self.closed
@@ -254,17 +255,21 @@ def test_run_returns_result(settings, monkeypatch):
     patch_connect(monkeypatch, conn)
     result = run(runner.run("hostname"))
     assert result.rc == 0 and result.stdout == "web1\n"
-    assert conn.argvs == [["hostname"]]
+    assert conn.argvs == ["hostname"]
 
 
-def test_run_passes_argv_list_not_shell_string(settings, monkeypatch):
+def test_run_passes_single_shell_quoted_string(settings, monkeypatch):
+    """asyncssh принимает только строку: exec-запрос sshd выполняет через shell."""
     runner = SSHRunner(settings)
     conn = FakeConn(proc(0, "", ""))
     patch_connect(monkeypatch, conn)
     run(runner.run("journal_unit", unit="ssh", since="@1"))
-    argv = conn.argvs[0]
-    assert isinstance(argv, list)
-    assert all(isinstance(item, str) for item in argv)
+    command = conn.argvs[0]
+    expected = runner.build_argv("journal_unit", unit="ssh", since="@1")
+    assert isinstance(command, str)
+    assert command == shlex.join(expected)
+    # Обратное разбиение даёт исходный argv: экранирование не искажает аргументы.
+    assert shlex.split(command) == expected
 
 
 def test_run_rc_none_becomes_minus_one(settings, monkeypatch):

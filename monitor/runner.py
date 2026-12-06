@@ -2,8 +2,10 @@
 
 Модуль — единственное место, где формируются команды для наблюдаемого сервера.
 Любая команда вне whitelist либо любой невалидный параметр приводит к исключению
-`InvalidCommand`; shell, интерполяция и произвольные строки не используются:
-в asyncssh передаётся argv-массив.
+`InvalidCommand`; произвольных строк и интерполяции нет. argv собирается из
+whitelist и экранируется `shlex.join`: SSH-протокол (exec-запрос) всегда передаёт
+одну строку, которую sshd выполняет через shell пользователя, поэтому безопасность
+обеспечивается экранированием каждого аргумента, а не отсутствием shell.
 """
 
 from __future__ import annotations
@@ -315,7 +317,7 @@ class SSHRunner:
                 raise SSHUnavailable("соединение не установлено")
             try:
                 proc = await conn.run(
-                    argv,
+                    shlex.join(argv),
                     check=False,
                     timeout=self._settings.command_timeout,
                 )

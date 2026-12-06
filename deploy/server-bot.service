@@ -1,0 +1,39 @@
+[Unit]
+Description=Telegram server monitor bot (tgmon)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tgbot
+Group=tgbot
+# Секреты (токен, путь к ключу) — только здесь: env root:root 0600, его читает
+# systemd (PID1) до сброса привилегий. known_hosts должен быть непустым при ProtectHome=yes.
+EnvironmentFile=/etc/server-bot/env
+WorkingDirectory=/opt/server-bot
+ExecStart=/opt/server-bot/.venv/bin/python /opt/server-bot/bot.py
+Restart=on-failure
+RestartSec=5
+
+# Изоляция: бот не может менять систему и код.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/opt/server-bot
+ReadOnlyPaths=/etc/server-bot
+# Единственное место записи — каталог состояния с SQLite.
+StateDirectory=server-bot
+StateDirectoryMode=0700
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Test / tooling caches
+.pytest_cache/
+
+# Virtualenv
+.venv/
+
+# Secrets and local config
+.env
+
+# Research artifacts (not part of the deliverable)
+libs/
+*.deb
+.probe/

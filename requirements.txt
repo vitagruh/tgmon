@@ -1,0 +1,5 @@
+aiogram>=3.13,<4
+asyncssh>=2.14
+python-dotenv>=1.0
+# Windows не содержит системной базы IANA; на Linux используется системный tzdata.
+tzdata>=2024.1; sys_platform == "win32"

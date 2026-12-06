@@ -1,0 +1,9 @@
+# Правила sudo для пользователя tgmon на НАБЛЮДАЕМОМ сервере.
+# Только перечисленные read-only команды; пароль не запрашивается (NOPASSWD).
+#
+# Установка:
+#   install -m 0440 tgmon.sudoers /etc/sudoers.d/tgmon
+#   visudo -cf /etc/sudoers.d/tgmon
+#
+# Проверка соответствия §6 ТЗ:
+tgmon ALL=(root) NOPASSWD: /usr/sbin/ausearch *, /usr/bin/sudoreplay -l *, /usr/bin/journalctl *
